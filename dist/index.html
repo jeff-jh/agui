@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AG-UI + AgentScope Java</title>
+    <script type="module" crossorigin src="/assets/index-CO-Kf9tu.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BOxbWoOI.css">
+  </head>
+  <body>
+    <div id="app">
+      <header class="header">
+        <div class="title">AG-UI Chat</div>
+        <div class="controls">
+          <button id="connectBtn" type="button">连接</button>
+          <button id="abortBtn" type="button" disabled>中止</button>
+          <button id="resetBtn" type="button">重置</button>
+        </div>
+      </header>
+
+      <section class="config">
+        <label class="field">
+          <div class="label">AG-UI Run URL</div>
+          <input id="urlInput" type="text" spellcheck="false" />
+        </label>
+        <label class="field">
+          <div class="label">Thread ID</div>
+          <input id="threadInput" type="text" spellcheck="false" />
+        </label>
+      </section>
+
+      <main class="main">
+        <div id="messages" class="messages"></div>
+      </main>
+
+      <footer class="composer">
+        <textarea
+          id="messageInput"
+          class="messageInput"
+          rows="2"
+          placeholder="输入消息，回车发送；Shift+Enter 换行"
+        ></textarea>
+        <button id="sendBtn" type="button">发送</button>
+      </footer>
+      <div id="status" class="status"></div>
+    </div>
+
+  </body>
+</html>
