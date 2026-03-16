@@ -7,8 +7,14 @@
   </head>
   <body>
     <div id="app">
-      <header class="header">
-        <div class="title">AG-UI Chat</div>
+      <header class="topbar">
+        <div class="brand">
+          <div class="hiBadge">Hi</div>
+          <div class="brandText">
+            <div class="brandTitle">我是 AG-UI AI 助手</div>
+            <div class="brandSub">这些事项可能需要关注，我可以帮你处理</div>
+          </div>
+        </div>
         <div class="controls">
           <button id="connectBtn" type="button">连接</button>
           <button id="abortBtn" type="button" disabled>中止</button>
@@ -16,7 +22,7 @@
         </div>
       </header>
 
-      <section class="config">
+      <section class="configCard">
         <label class="field">
           <div class="label">AG-UI Run URL</div>
           <input id="urlInput" type="text" spellcheck="false" />
@@ -32,16 +38,36 @@
       </main>
 
       <footer class="composer">
-        <textarea
-          id="messageInput"
-          class="messageInput"
-          rows="2"
-          placeholder="输入消息，回车发送；Shift+Enter 换行"
-        ></textarea>
-        <button id="sendBtn" type="button">发送</button>
+        <div id="followupRow" class="followupRow" hidden>
+          <div class="followupLabel">建议</div>
+          <div id="followupChips" class="chips"></div>
+        </div>
+        <div class="cmdRow">
+          <button id="commandsBtn" class="commandsBtn" type="button">更多指令</button>
+        </div>
+        <div class="inputRow">
+          <textarea
+            id="messageInput"
+            class="messageInput"
+            rows="2"
+            placeholder="您有什么问题尽管问我"
+          ></textarea>
+          <button id="sendBtn" type="button">发送</button>
+        </div>
       </footer>
       <div id="status" class="status"></div>
     </div>
+
+    <div id="cmdSheetBackdrop" class="sheetBackdrop" hidden></div>
+    <section id="cmdSheet" class="sheet" hidden aria-modal="true" role="dialog">
+      <header class="sheetHeader">
+        <div class="sheetTitle">我的收藏</div>
+        <button id="sheetCloseBtn" class="sheetCloseBtn" type="button">×</button>
+      </header>
+      <div id="favoritesList" class="sheetList"></div>
+      <div class="sheetSectionTitle">智能推荐</div>
+      <div id="recommendedList" class="sheetList"></div>
+    </section>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
