@@ -118,6 +118,14 @@ const HITL_TOOLS = [
 ]
 
 const HITL_TOOL_NAMES = new Set(HITL_TOOLS.map((t) => t.name))
+const HITL_MODE: "all" | "allowlist" = "all"
+const HITL_TOOL_ALLOWLIST = new Set<string>([])
+
+function shouldTriggerHitl(toolName: string) {
+  if (HITL_TOOL_NAMES.has(toolName)) return true
+  if (HITL_MODE === "all") return true
+  return HITL_TOOL_ALLOWLIST.has(toolName)
+}
 
 function mustGet<T extends HTMLElement>(selector: string): T {
   const el = document.querySelector(selector)
@@ -303,6 +311,7 @@ function updateHitlPanel(refs: DomRefs, uiState: UiState) {
     if (action) summaryParts.push(action)
     if (importance) summaryParts.push(`重要级别: ${importance}`)
     if (details) summaryParts.push(details)
+    summaryParts.push("请点击“同意”或“拒绝”，并可填写补充说明。")
     refs.hitlApproveBtn.hidden = false
     refs.hitlRejectBtn.hidden = false
     refs.hitlInput.placeholder = "可选：补充说明"
@@ -411,6 +420,30 @@ function setRunning(refs: DomRefs, state: AgentState, running: boolean) {
   refs.hitlRejectBtn.disabled = running || !state.agent
 }
 
+function enqueuePendingToolCall(
+  refs: DomRefs,
+  state: AgentState,
+  uiState: UiState,
+  toolCallId: string,
+  toolCallName: string,
+  toolCallArgs: Record<string, any>,
+) {
+  if (uiState.pendingToolCalls.some((item) => item.toolCallId === toolCallId)) return
+  uiState.pendingToolCalls.push({
+    toolCallId,
+    toolCallName,
+    toolCallArgs,
+  })
+  updateHitlPanel(refs, uiState)
+  if (toolCallName === "requestHumanInput") {
+    refs.hitlInput.value = ""
+    refs.hitlInput.focus()
+  }
+  setStatus(refs, "需要人工确认/输入")
+  // Stop "running" so HITL buttons are usable.
+  setRunning(refs, state, false)
+}
+
 function attachAgent(refs: DomRefs, state: AgentState, uiState: UiState, agent: HttpAgent) {
   state.unsubscribe?.()
   state.agent = agent
@@ -440,7 +473,7 @@ function attachAgent(refs: DomRefs, state: AgentState, uiState: UiState, agent: 
     },
     onNewToolCall: ({ toolCall }) => {
       const name = toolCall.function?.name
-      if (!name || !HITL_TOOL_NAMES.has(name)) return
+      if (!name || !shouldTriggerHitl(name)) return
 
       let args: Record<string, any> = {}
       const rawArgs = toolCall.function?.arguments
@@ -453,27 +486,32 @@ function attachAgent(refs: DomRefs, state: AgentState, uiState: UiState, agent: 
         }
       }
 
-      uiState.pendingToolCalls.push({
-        toolCallId: toolCall.id,
-        toolCallName: name,
-        toolCallArgs: args,
-      })
-      updateHitlPanel(refs, uiState)
-      setStatus(refs, "需要人工确认/输入")
+      enqueuePendingToolCall(refs, state, uiState, toolCall.id, name, args)
     },
     onToolCallEndEvent: ({ event, toolCallName, toolCallArgs }) => {
-      if (!HITL_TOOL_NAMES.has(toolCallName)) return
-      uiState.pendingToolCalls.push({
-        toolCallId: event.toolCallId,
+      if (!shouldTriggerHitl(toolCallName)) return
+      enqueuePendingToolCall(
+        refs,
+        state,
+        uiState,
+        event.toolCallId,
         toolCallName,
-        toolCallArgs,
-      })
-      updateHitlPanel(refs, uiState)
-      if (toolCallName === "requestHumanInput") {
-        refs.hitlInput.value = ""
-        refs.hitlInput.focus()
-      }
-      setStatus(refs, "需要人工确认/输入")
+        toolCallArgs ?? {},
+      )
+    },
+    onRawEvent: ({ event }) => {
+      const raw = (event as { event?: any }).event
+      if (!raw || raw.type !== "tool_use") return
+
+      const toolCallId =
+        typeof raw.id === "string" && raw.id.trim() ? raw.id : createMessageId()
+      const toolCallName =
+        typeof raw.name === "string" && raw.name.trim() ? raw.name : "tool_use"
+      if (!shouldTriggerHitl(toolCallName)) return
+
+      const toolCallArgs =
+        raw && typeof raw.input === "object" && raw.input ? raw.input : {}
+      enqueuePendingToolCall(refs, state, uiState, toolCallId, toolCallName, toolCallArgs)
     },
     onRunErrorEvent: ({ event }: { event: { message?: string } }) => {
       uiState.pendingToolCalls = []
@@ -687,8 +725,26 @@ async function submitHitl(refs: DomRefs, state: AgentState, uiState: UiState) {
   const toolCallName = active.toolCallName
   let content = raw
 
-  if (!content && toolCallName === "confirmAction") {
-    content = JSON.stringify({ approved: true })
+  if (toolCallName === "confirmAction") {
+    let parsed: Record<string, any> | null = null
+    if (raw) {
+      try {
+        const candidate = JSON.parse(raw)
+        if (candidate && typeof candidate === "object") {
+          parsed = candidate as Record<string, any>
+        }
+      } catch {
+        parsed = null
+      }
+    }
+
+    if (parsed && typeof parsed.approved === "boolean") {
+      content = JSON.stringify({ approved: parsed.approved, notes: parsed.notes })
+    } else if (raw) {
+      content = JSON.stringify({ approved: true, notes: raw })
+    } else {
+      content = JSON.stringify({ approved: true })
+    }
   }
   if (!content && toolCallName === "requestHumanInput") {
     setStatus(refs, "请输入内容后提交")
