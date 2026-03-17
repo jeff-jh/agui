@@ -9,6 +9,15 @@ type DomRefs = {
   messageInput: HTMLTextAreaElement
   followupRow: HTMLDivElement
   followupChips: HTMLDivElement
+  hitlPanel: HTMLDivElement
+  hitlTitle: HTMLDivElement
+  hitlSummary: HTMLDivElement
+  hitlArgs: HTMLPreElement
+  hitlInput: HTMLTextAreaElement
+  hitlDismissBtn: HTMLButtonElement
+  hitlApproveBtn: HTMLButtonElement
+  hitlRejectBtn: HTMLButtonElement
+  hitlSubmitBtn: HTMLButtonElement
   commandsBtn: HTMLButtonElement
   cmdSheetBackdrop: HTMLDivElement
   cmdSheet: HTMLElement
@@ -30,9 +39,16 @@ type AgentState = {
 type UiState = {
   sheetOpen: boolean
   followups: Array<{ label: string; prompt: string }>
+  pendingToolCalls: PendingToolCall[]
 }
 
 const DEFAULT_URL = "http://localhost:8080/agui/run"
+
+type PendingToolCall = {
+  toolCallId: string
+  toolCallName: string
+  toolCallArgs: Record<string, any>
+}
 
 const SUGGESTIONS: Array<{
   icon: string
@@ -69,6 +85,40 @@ const RECOMMENDED_PROMPTS: Array<{ label: string; prompt: string }> = [
   { label: "查看 SSL 证书过期时间", prompt: "查看 SSL 证书过期时间" },
 ]
 
+const HITL_TOOLS = [
+  {
+    name: "confirmAction",
+    description: "当需要人工确认时调用。返回 approved=true/false，并可附带 notes。",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", description: "需要确认的动作" },
+        importance: {
+          type: "string",
+          enum: ["low", "medium", "high", "critical"],
+          description: "重要级别",
+        },
+        details: { type: "string", description: "补充说明" },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "requestHumanInput",
+    description: "当需要人工输入信息时调用。返回用户输入文本。",
+    parameters: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "向用户提出的问题" },
+        placeholder: { type: "string", description: "输入框提示" },
+      },
+      required: ["question"],
+    },
+  },
+]
+
+const HITL_TOOL_NAMES = new Set(HITL_TOOLS.map((t) => t.name))
+
 function mustGet<T extends HTMLElement>(selector: string): T {
   const el = document.querySelector(selector)
   if (!el) throw new Error(`Missing element: ${selector}`)
@@ -84,6 +134,15 @@ function createRefs(): DomRefs {
     messageInput: mustGet<HTMLTextAreaElement>("#messageInput"),
     followupRow: mustGet<HTMLDivElement>("#followupRow"),
     followupChips: mustGet<HTMLDivElement>("#followupChips"),
+    hitlPanel: mustGet<HTMLDivElement>("#hitlPanel"),
+    hitlTitle: mustGet<HTMLDivElement>("#hitlTitle"),
+    hitlSummary: mustGet<HTMLDivElement>("#hitlSummary"),
+    hitlArgs: mustGet<HTMLPreElement>("#hitlArgs"),
+    hitlInput: mustGet<HTMLTextAreaElement>("#hitlInput"),
+    hitlDismissBtn: mustGet<HTMLButtonElement>("#hitlDismissBtn"),
+    hitlApproveBtn: mustGet<HTMLButtonElement>("#hitlApproveBtn"),
+    hitlRejectBtn: mustGet<HTMLButtonElement>("#hitlRejectBtn"),
+    hitlSubmitBtn: mustGet<HTMLButtonElement>("#hitlSubmitBtn"),
     commandsBtn: mustGet<HTMLButtonElement>("#commandsBtn"),
     cmdSheetBackdrop: mustGet<HTMLDivElement>("#cmdSheetBackdrop"),
     cmdSheet: mustGet<HTMLElement>("#cmdSheet"),
@@ -228,6 +287,42 @@ function renderFollowups(refs: DomRefs, uiState: UiState) {
     .join("")
 }
 
+function updateHitlPanel(refs: DomRefs, uiState: UiState) {
+  const active = uiState.pendingToolCalls[0]
+  refs.hitlPanel.hidden = !active
+  if (!active) return
+
+  const { toolCallName, toolCallArgs } = active
+  refs.hitlTitle.textContent = `需要人工确认 · ${toolCallName}`
+
+  const summaryParts: string[] = []
+  if (toolCallName === "confirmAction") {
+    const action = typeof toolCallArgs.action === "string" ? toolCallArgs.action : ""
+    const importance = typeof toolCallArgs.importance === "string" ? toolCallArgs.importance : ""
+    const details = typeof toolCallArgs.details === "string" ? toolCallArgs.details : ""
+    if (action) summaryParts.push(action)
+    if (importance) summaryParts.push(`重要级别: ${importance}`)
+    if (details) summaryParts.push(details)
+    refs.hitlApproveBtn.hidden = false
+    refs.hitlRejectBtn.hidden = false
+    refs.hitlInput.placeholder = "可选：补充说明"
+  } else if (toolCallName === "requestHumanInput") {
+    const question = typeof toolCallArgs.question === "string" ? toolCallArgs.question : ""
+    const placeholder = typeof toolCallArgs.placeholder === "string" ? toolCallArgs.placeholder : ""
+    if (question) summaryParts.push(question)
+    refs.hitlApproveBtn.hidden = true
+    refs.hitlRejectBtn.hidden = true
+    refs.hitlInput.placeholder = placeholder || "请输入内容"
+  } else {
+    refs.hitlApproveBtn.hidden = true
+    refs.hitlRejectBtn.hidden = true
+    refs.hitlInput.placeholder = "请输入工具执行结果（文本或 JSON）"
+  }
+
+  refs.hitlSummary.textContent = summaryParts.join("\n")
+  refs.hitlArgs.textContent = JSON.stringify(toolCallArgs ?? {}, null, 2)
+}
+
 function renderEmptyState(): string {
   const cards = SUGGESTIONS.map(
     (s) => `
@@ -250,7 +345,7 @@ function renderEmptyState(): string {
       </div>
       <div class="suggestionList">${cards}</div>
       <div class="emptyTipsHeader">
-        <div class="emptyTipsTitle">也可以从下方“常用指令”快速发起任务</div>
+        <div class="emptyTipsTitle">也可以从下方“更多指令”快速发起任务</div>
       </div>
     </div>
   `
@@ -258,7 +353,7 @@ function renderEmptyState(): string {
 
 function renderMessages(container: HTMLDivElement, messages: Message[]) {
   const viewMessages = messages.filter(
-    (m) => m.role === "user" || m.role === "assistant" || m.role === "system",
+    (m) => m.role === "user" || m.role === "assistant" || m.role === "system" || m.role === "tool",
   )
 
   if (viewMessages.length === 0) {
@@ -271,7 +366,13 @@ function renderMessages(container: HTMLDivElement, messages: Message[]) {
       const role = m.role
       const rowClass = role === "user" ? "row user" : "row"
       const bubbleClass =
-        role === "user" ? "bubble user" : role === "assistant" ? "bubble assistant" : "bubble"
+        role === "user"
+          ? "bubble user"
+          : role === "assistant"
+            ? "bubble assistant"
+            : role === "tool"
+              ? "bubble tool"
+              : "bubble"
       const content =
         typeof m.content === "string" ? m.content : (JSON.stringify(m.content, null, 2) ?? "")
       return `
@@ -305,6 +406,9 @@ function setRunning(refs: DomRefs, state: AgentState, running: boolean) {
   refs.urlInput.disabled = running
   refs.threadInput.disabled = running
   refs.commandsBtn.disabled = running || QUICK_PROMPTS.length === 0
+  refs.hitlSubmitBtn.disabled = running || !state.agent
+  refs.hitlApproveBtn.disabled = running || !state.agent
+  refs.hitlRejectBtn.disabled = running || !state.agent
 }
 
 function attachAgent(refs: DomRefs, state: AgentState, uiState: UiState, agent: HttpAgent) {
@@ -318,7 +422,9 @@ function attachAgent(refs: DomRefs, state: AgentState, uiState: UiState, agent: 
     },
     onRunStartedEvent: () => {
       uiState.followups = []
+      uiState.pendingToolCalls = []
       renderFollowups(refs, uiState)
+      updateHitlPanel(refs, uiState)
       setStatus(refs, "运行中…")
       setRunning(refs, state, true)
     },
@@ -328,14 +434,56 @@ function attachAgent(refs: DomRefs, state: AgentState, uiState: UiState, agent: 
         lastAssistant && typeof lastAssistant.content === "string" ? lastAssistant.content : ""
       uiState.followups = text ? createFollowupsFromText(text) : []
       renderFollowups(refs, uiState)
+      updateHitlPanel(refs, uiState)
       setStatus(refs, "完成")
       setRunning(refs, state, false)
     },
+    onNewToolCall: ({ toolCall }) => {
+      const name = toolCall.function?.name
+      if (!name || !HITL_TOOL_NAMES.has(name)) return
+
+      let args: Record<string, any> = {}
+      const rawArgs = toolCall.function?.arguments
+      if (typeof rawArgs === "string" && rawArgs.trim()) {
+        try {
+          const parsed = JSON.parse(rawArgs)
+          if (parsed && typeof parsed === "object") args = parsed as Record<string, any>
+        } catch {
+          args = { rawArgs }
+        }
+      }
+
+      uiState.pendingToolCalls.push({
+        toolCallId: toolCall.id,
+        toolCallName: name,
+        toolCallArgs: args,
+      })
+      updateHitlPanel(refs, uiState)
+      setStatus(refs, "需要人工确认/输入")
+    },
+    onToolCallEndEvent: ({ event, toolCallName, toolCallArgs }) => {
+      if (!HITL_TOOL_NAMES.has(toolCallName)) return
+      uiState.pendingToolCalls.push({
+        toolCallId: event.toolCallId,
+        toolCallName,
+        toolCallArgs,
+      })
+      updateHitlPanel(refs, uiState)
+      if (toolCallName === "requestHumanInput") {
+        refs.hitlInput.value = ""
+        refs.hitlInput.focus()
+      }
+      setStatus(refs, "需要人工确认/输入")
+    },
     onRunErrorEvent: ({ event }: { event: { message?: string } }) => {
+      uiState.pendingToolCalls = []
+      updateHitlPanel(refs, uiState)
       setStatus(refs, `运行出错: ${event.message ?? "unknown"}`)
       setRunning(refs, state, false)
     },
     onRunFailed: ({ error }: { error: Error }) => {
+      uiState.pendingToolCalls = []
+      updateHitlPanel(refs, uiState)
       setStatus(refs, `请求失败: ${error.message}`)
       setRunning(refs, state, false)
     },
@@ -400,7 +548,7 @@ async function sendMessageWithText(refs: DomRefs, state: AgentState, text: strin
 
   try {
     setRunning(refs, state, true)
-    await agent.runAgent({ runId: createRunId() })
+    await agent.runAgent({ runId: createRunId(), tools: HITL_TOOLS })
   } catch (e) {
     const error = e instanceof Error ? e : new Error(String(e))
     setStatus(refs, `请求失败: ${error.message}`)
@@ -409,12 +557,16 @@ async function sendMessageWithText(refs: DomRefs, state: AgentState, text: strin
   }
 }
 
-function reset(refs: DomRefs, state: AgentState) {
+function reset(refs: DomRefs, state: AgentState, uiState: UiState) {
   state.unsubscribe?.()
   state.unsubscribe = null
   state.agent = null
+  uiState.pendingToolCalls = []
+  uiState.followups = []
 
   renderMessages(refs.messages, [])
+  renderFollowups(refs, uiState)
+  updateHitlPanel(refs, uiState)
   setStatus(refs, "已重置")
   setRunning(refs, state, false)
 }
@@ -422,12 +574,13 @@ function reset(refs: DomRefs, state: AgentState) {
 function main() {
   const refs = createRefs()
   const state: AgentState = { agent: null, unsubscribe: null, running: false }
-  const uiState: UiState = { sheetOpen: false, followups: [] }
+  const uiState: UiState = { sheetOpen: false, followups: [], pendingToolCalls: [] }
 
   refs.urlInput.value = DEFAULT_URL
   refs.threadInput.value = createThreadId()
 
   renderFollowups(refs, uiState)
+  updateHitlPanel(refs, uiState)
   renderMessages(refs.messages, [])
 
   refs.connectBtn.addEventListener("click", () => {
@@ -440,7 +593,7 @@ function main() {
   })
 
   refs.resetBtn.addEventListener("click", () => {
-    reset(refs, state)
+    reset(refs, state, uiState)
     refs.threadInput.value = createThreadId()
   })
 
@@ -469,6 +622,25 @@ function main() {
     const prompt = el?.dataset.prompt
     if (!prompt) return
     void sendPrompt(refs, state, prompt)
+  })
+
+  refs.hitlDismissBtn.addEventListener("click", () => {
+    uiState.pendingToolCalls.shift()
+    updateHitlPanel(refs, uiState)
+  })
+
+  refs.hitlApproveBtn.addEventListener("click", () => {
+    const notes = refs.hitlInput.value.trim()
+    refs.hitlInput.value = JSON.stringify({ approved: true, notes: notes || undefined })
+  })
+
+  refs.hitlRejectBtn.addEventListener("click", () => {
+    const notes = refs.hitlInput.value.trim()
+    refs.hitlInput.value = JSON.stringify({ approved: false, notes: notes || undefined })
+  })
+
+  refs.hitlSubmitBtn.addEventListener("click", () => {
+    void submitHitl(refs, state, uiState)
   })
 
   refs.commandsBtn.addEventListener("click", () => {
@@ -503,6 +675,47 @@ function main() {
 
   setStatus(refs, "点击“连接”创建 HttpAgent，然后发送消息")
   setRunning(refs, state, false)
+}
+
+async function submitHitl(refs: DomRefs, state: AgentState, uiState: UiState) {
+  if (state.running) return
+  const agent = state.agent
+  const active = uiState.pendingToolCalls[0]
+  if (!agent || !active) return
+
+  const raw = refs.hitlInput.value.trim()
+  const toolCallName = active.toolCallName
+  let content = raw
+
+  if (!content && toolCallName === "confirmAction") {
+    content = JSON.stringify({ approved: true })
+  }
+  if (!content && toolCallName === "requestHumanInput") {
+    setStatus(refs, "请输入内容后提交")
+    refs.hitlInput.focus()
+    return
+  }
+
+  agent.addMessage({
+    id: createMessageId(),
+    role: "tool",
+    toolCallId: active.toolCallId,
+    content,
+  })
+
+  uiState.pendingToolCalls.shift()
+  refs.hitlInput.value = ""
+  updateHitlPanel(refs, uiState)
+
+  try {
+    setRunning(refs, state, true)
+    await agent.runAgent({ runId: createRunId(), tools: HITL_TOOLS })
+  } catch (e) {
+    const error = e instanceof Error ? e : new Error(String(e))
+    setStatus(refs, `请求失败: ${error.message}`)
+  } finally {
+    setRunning(refs, state, false)
+  }
 }
 
 main()

@@ -42,6 +42,20 @@
           <div class="followupLabel">建议</div>
           <div id="followupChips" class="chips"></div>
         </div>
+        <div id="hitlPanel" class="hitlPanel" hidden>
+          <div class="hitlHeader">
+            <div id="hitlTitle" class="hitlTitle"></div>
+            <button id="hitlDismissBtn" class="hitlDismissBtn" type="button">×</button>
+          </div>
+          <div id="hitlSummary" class="hitlSummary"></div>
+          <pre id="hitlArgs" class="hitlArgs"></pre>
+          <textarea id="hitlInput" class="hitlInput" rows="2" placeholder="请输入您的反馈或结果"></textarea>
+          <div class="hitlActions">
+            <button id="hitlRejectBtn" class="hitlBtnSecondary" type="button">拒绝</button>
+            <button id="hitlApproveBtn" class="hitlBtnPrimary" type="button">同意</button>
+            <button id="hitlSubmitBtn" type="button">提交</button>
+          </div>
+        </div>
         <div class="cmdRow">
           <button id="commandsBtn" class="commandsBtn" type="button">更多指令</button>
         </div>

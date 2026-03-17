@@ -21,6 +21,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   height: 100%;
@@ -186,6 +190,10 @@ input {
   background: var(--bubble-assistant);
 }
 
+.bubble.tool {
+  background: rgba(14, 165, 233, 0.08);
+}
+
 .meta {
   font-size: 11px;
   color: var(--muted);
@@ -213,6 +221,84 @@ input {
   border-radius: 999px;
   padding: 10px 14px;
   font-weight: 700;
+}
+
+.hitlPanel {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-sm);
+  padding: 12px 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.hitlHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hitlTitle {
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.hitlDismissBtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.hitlSummary {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.hitlArgs {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 10px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  overflow: auto;
+  max-height: 180px;
+}
+
+.hitlInput {
+  resize: vertical;
+  min-height: 44px;
+  max-height: 180px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  outline: none;
+  font-family: inherit;
+  font-size: inherit;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.hitlActions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.hitlBtnPrimary {
+  font-weight: 700;
+}
+
+.hitlBtnSecondary {
+  color: var(--muted);
 }
 
 .followupRow {
